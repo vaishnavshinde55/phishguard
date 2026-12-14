@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}PhishGuard · {{ campaign["name"] }}{% endblock %}
+{% block content %}
+<section class="pg-panel">
+  <a class="pg-link" href="{{ url_for('home') }}">← All campaigns</a>
+  <h1>{{ campaign["name"] }}</h1>
+
+  <div class="pg-linkbox">
+    <label>Simulated lure link (send this in your test email):</label>
+    <div class="pg-copyrow">
+      <input id="tracking" type="text" readonly value="{{ tracking_link }}">
+      <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('tracking').value)">Copy</button>
+    </div>
+  </div>
+</section>
+
+<section class="pg-panel">
+  <h2>Results</h2>
+  <div class="pg-stats">
+    <div class="pg-stat">
+      <div class="pg-stat-n">{{ stats["opened"] }}</div>
+      <div class="pg-stat-l">Opened</div>
+    </div>
+    <div class="pg-stat">
+      <div class="pg-stat-n">{{ stats["clicked"] }}</div>
+      <div class="pg-stat-l">Clicked link</div>
+    </div>
+    <div class="pg-stat">
+      <div class="pg-stat-n">{{ stats["submitted"] }}</div>
+      <div class="pg-stat-l">Submitted form</div>
+    </div>
+    <div class="pg-stat pg-stat-fail">
+      <div class="pg-stat-n">{{ stats["fail_rate"] }}%</div>
+      <div class="pg-stat-l">Fail rate (submitted ÷ clicked)</div>
+    </div>
+  </div>
+
+  <div class="pg-chart-wrap">
+    <h3>Funnel</h3>
+    <canvas id="funnel" width="640" height="220"></canvas>
+  </div>
+</section>
+
+<section class="pg-panel">
+  <h2>Recent events</h2>
+  {% if events %}
+  <table class="pg-table">
+    <thead><tr><th>When</th><th>Visitor</th><th>Event</th></tr></thead>
+    <tbody>
+      {% for e in events %}
+      <tr>
+        <td class="pg-muted">{{ e["created_at"] }}</td>
+        <td><code>{{ e["visitor_id"] }}</code></td>
+        <td><span class="pg-badge pg-badge-{{ e['event_type'] }}">{{ e["event_type"] }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="pg-muted">No events yet. Open the lure link above in a browser to generate one.</p>
+  {% endif %}
+</section>
+
+<script>
+  window.PG_STATS = {
+    opened: {{ stats["opened"] }},
+    clicked: {{ stats["clicked"] }},
+    submitted: {{ stats["submitted"] }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

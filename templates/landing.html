@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--
+    MailHub is a FICTIONAL brand invented for PhishGuard. It is not based on,
+    and does not impersonate, any real company. The styling and wordmark are
+    original. The <form> below posts to /capture/<token>, which records only
+    that a submission happened and DISCARDS the password (see app.py).
+  -->
+  <title>Sign in · MailHub</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mailhub.css') }}">
+</head>
+<body class="mh-body">
+  <div class="mh-card">
+    <div class="mh-brand">
+      <!-- Original MailHub wordmark: a stylized envelope-in-hub glyph. -->
+      <svg class="mh-logo" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+        <rect x="2" y="2" width="40" height="40" rx="11" fill="#1f6feb"/>
+        <path d="M11 16h22v13a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2V16z" fill="#fff" opacity="0.95"/>
+        <path d="M11 16l11 8 11-8" fill="none" stroke="#1f6feb" stroke-width="2.4" stroke-linejoin="round"/>
+        <circle cx="22" cy="16" r="3" fill="#1f6feb"/>
+      </svg>
+      <span class="mh-wordmark">Mail<span>Hub</span></span>
+    </div>
+
+    <h1 class="mh-title">Sign in to continue</h1>
+    <p class="mh-sub">Use your MailHub corporate account</p>
+
+    <form class="mh-form" method="post" action="{{ url_for('capture', token=token) }}" autocomplete="off">
+      <label>
+        <span>Email address</span>
+        <input type="email" name="username" placeholder="you@company.example" required autofocus>
+      </label>
+      <label>
+        <span>Password</span>
+        <!--
+          This input is named "password". When the form is submitted, the
+          server at /capture/<token> explicitly DISCARDS this value and stores
+          nothing. It exists only to make the simulation realistic.
+        -->
+        <input type="password" name="password" placeholder="Password" required>
+      </label>
+      <div class="mh-row">
+        <label class="mh-check"><input type="checkbox"> Keep me signed in</label>
+        <a class="mh-forgot" href="#" onclick="return false;">Forgot password?</a>
+      </div>
+      <button class="mh-submit" type="submit">Sign in</button>
+    </form>
+
+    <div class="mh-divider"><span>or</span></div>
+    <button class="mh-sso" type="button" onclick="document.querySelector('.mh-form').requestSubmit()">
+      Continue with MailHub SSO
+    </button>
+
+    <p class="mh-legal">
+      © MailHub (fictional). By continuing you agree to the MailHub Terms.
+      Trouble signing in? Contact your IT administrator.
+    </p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PhishGuard{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <header class="pg-header">
+    <a class="pg-brand" href="{{ url_for('home') }}">
+      <span class="pg-shield" aria-hidden="true">🛡️</span>
+      <span>PhishGuard</span>
+    </a>
+    <span class="pg-tag">Phishing-awareness simulation · for authorized training only</span>
+  </header>
+  <main class="pg-main">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="pg-footer">
+    PhishGuard is a training simulator. It never stores or transmits captured passwords.
+  </footer>
+</body>
+</html>

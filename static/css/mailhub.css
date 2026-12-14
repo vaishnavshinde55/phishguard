@@ -1,0 +1,90 @@
+/*
+  MailHub login page styling. MailHub is a FICTIONAL brand created for
+  PhishGuard; this styling is original and imitates no real company. The point
+  is a page that looks like a plausible generic corporate webmail/SSO portal.
+*/
+* { box-sizing: border-box; }
+
+.mh-body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 20% -10%, #e8f0fe 0%, transparent 60%),
+    radial-gradient(900px 500px at 100% 110%, #eef2f7 0%, transparent 55%),
+    #f4f6fb;
+  color: #1c2530;
+}
+
+.mh-card {
+  width: 100%;
+  max-width: 400px;
+  background: #fff;
+  border: 1px solid #e3e8ef;
+  border-radius: 14px;
+  box-shadow: 0 10px 40px rgba(20, 40, 80, .10);
+  padding: 34px 32px 26px;
+}
+
+.mh-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.mh-logo { display: block; }
+.mh-wordmark { font-size: 22px; font-weight: 700; letter-spacing: -.02em; color: #1f2d3d; }
+.mh-wordmark span { color: #1f6feb; }
+
+.mh-title { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+.mh-sub { margin: 0 0 22px; color: #677488; font-size: 14px; }
+
+.mh-form label { display: block; margin-bottom: 14px; }
+.mh-form label > span { display: block; font-size: 13px; color: #44515f; margin-bottom: 6px; font-weight: 600; }
+.mh-form input[type="email"],
+.mh-form input[type="password"] {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid #ccd5e0;
+  border-radius: 9px;
+  font-size: 15px;
+  color: #1c2530;
+  background: #fdfefe;
+}
+.mh-form input:focus { outline: none; border-color: #1f6feb; box-shadow: 0 0 0 3px rgba(31,111,235,.15); }
+
+.mh-row { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 18px; font-size: 13px; }
+.mh-check { display: flex; align-items: center; gap: 6px; color: #44515f; }
+.mh-forgot { color: #1f6feb; text-decoration: none; }
+.mh-forgot:hover { text-decoration: underline; }
+
+.mh-submit {
+  width: 100%;
+  background: #1f6feb;
+  color: #fff;
+  border: 0;
+  border-radius: 9px;
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mh-submit:hover { background: #1a5fd0; }
+
+.mh-divider { display: flex; align-items: center; text-align: center; color: #9aa7b6; font-size: 12px; margin: 18px 0; }
+.mh-divider::before, .mh-divider::after { content: ""; flex: 1; height: 1px; background: #e3e8ef; }
+.mh-divider span { padding: 0 12px; }
+
+.mh-sso {
+  width: 100%;
+  background: #fff;
+  color: #1f2d3d;
+  border: 1px solid #ccd5e0;
+  border-radius: 9px;
+  padding: 11px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mh-sso:hover { background: #f5f7fb; }
+
+.mh-legal { margin: 20px 0 0; color: #94a1b2; font-size: 11.5px; line-height: 1.5; text-align: center; }

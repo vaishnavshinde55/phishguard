@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# PhishGuard runtime database
+instance/
+*.db
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}PhishGuard · Campaigns{% endblock %}
+{% block content %}
+<section class="pg-panel">
+  <h1>Simulation campaigns</h1>
+  <p class="pg-muted">
+    Create a campaign to get a unique tracking link. Send that link in a
+    simulated lure email to people who have consented to be tested
+    (see the Rules of Engagement). Everything they do is recorded as an
+    anonymous event — never a password.
+  </p>
+
+  <form class="pg-new-campaign" method="post" action="{{ url_for('create_campaign') }}">
+    <input type="text" name="name" placeholder="Campaign name (e.g. Q4 Finance Team Test)" required>
+    <button type="submit">Create campaign</button>
+  </form>
+</section>
+
+<section class="pg-panel">
+  <h2>Your campaigns</h2>
+  {% if campaigns %}
+  <table class="pg-table">
+    <thead>
+      <tr><th>Name</th><th>Created</th><th>Tracking link</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for c in campaigns %}
+      <tr>
+        <td>{{ c["name"] }}</td>
+        <td class="pg-muted">{{ c["created_at"] }}</td>
+        <td><code>/s/{{ c["token"] }}</code></td>
+        <td><a class="pg-link" href="{{ url_for('campaign_detail', token=c['token']) }}">Dashboard →</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="pg-muted">No campaigns yet. Create one above to get started.</p>
+  {% endif %}
+</section>
+{% endblock %}

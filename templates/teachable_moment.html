@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>This was a phishing simulation · PhishGuard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="pg-learn-body">
+  <div class="pg-learn-card">
+    <div class="pg-learn-badge">Simulated phishing test</div>
+    <h1>Hold on — that was a <strong>safe simulation</strong>.</h1>
+    <p class="pg-learn-lead">
+      No harm done. This page was part of an authorized phishing-awareness test
+      run by your security team. <strong>Your password was never captured.</strong>
+      PhishGuard discards it on purpose and recorded only that this simulated
+      form was submitted.
+    </p>
+
+    <h2>What gave it away</h2>
+    <ul class="pg-learn-list">
+      <li><strong>Urgency &amp; fear.</strong> "Your password expires today" pressures you to act fast and skip checks.</li>
+      <li><strong>The link didn't match.</strong> The address in the bar wasn't your real webmail domain — hover links before clicking.</li>
+      <li><strong>A login prompt from an email.</strong> Real services rarely email you a direct "log in here" link. Navigate to the site yourself.</li>
+      <li><strong>"MailHub" isn't your provider.</strong> An unfamiliar brand asking for your company credentials is a red flag.</li>
+    </ul>
+
+    <h2>How to stay safe</h2>
+    <ul class="pg-learn-list">
+      <li>Pause when a message creates urgency. Attackers rely on reflex.</li>
+      <li>Check the sender address and the link's real destination before acting.</li>
+      <li>Open important sites from a bookmark or by typing the address, not from an email link.</li>
+      <li>Turn on multi-factor authentication so a stolen password isn't enough.</li>
+      <li>Report suspicious emails to your IT/security team — reporting helps everyone.</li>
+    </ul>
+
+    <p class="pg-learn-foot">
+      Campaign: <strong>{{ campaign["name"] }}</strong>. Questions? Reach out to your security team.
+      Thanks for helping keep the organization secure. 🛡️
+    </p>
+  </div>
+</body>
+</html>
