@@ -22,3 +22,16 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_campaign ON events (campaign_id);
+
+-- Trainer/admin account for the dashboard side (one row). Victims of the
+-- simulation never authenticate — only the trainer does. The password is
+-- stored HASHED (werkzeug). The TOTP secret seeds RFC-6238 MFA. secret_key
+-- persists the Flask session-signing key across restarts.
+CREATE TABLE IF NOT EXISTS admin (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    username      TEXT    NOT NULL,
+    password_hash TEXT    NOT NULL,   -- never plaintext
+    totp_secret   TEXT    NOT NULL,   -- base32 TOTP seed
+    mfa_confirmed INTEGER NOT NULL DEFAULT 0,
+    secret_key    TEXT    NOT NULL
+);

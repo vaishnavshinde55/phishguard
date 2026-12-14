@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Two-factor · PhishGuard{% endblock %}
+{% block content %}
+<section class="pg-panel pg-auth">
+  {% if enrolling %}
+  <h1>Set up two-factor authentication</h1>
+  <p class="pg-muted">
+    Scan this QR code with an authenticator app (Google Authenticator, Authy,
+    1Password, …), then enter the 6-digit code it shows to finish setup.
+  </p>
+  <div class="pg-qr">{{ qr_svg | safe }}</div>
+  <p class="pg-muted" style="font-size:13px;">
+    Can't scan? Enter this secret manually:
+    <code>{{ secret }}</code>
+  </p>
+  {% else %}
+  <h1>Two-factor authentication</h1>
+  <p class="pg-muted">Enter the current 6-digit code from your authenticator app.</p>
+  {% endif %}
+
+  {% if error %}<div class="pg-auth-error">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ url_for('mfa') }}" class="pg-auth-form">
+    <label>6-digit code
+      <input type="text" name="code" inputmode="numeric" pattern="[0-9 ]*"
+             autocomplete="one-time-code" maxlength="9" required autofocus
+             placeholder="123456">
+    </label>
+    <button type="submit">{% if enrolling %}Verify &amp; finish setup{% else %}Verify{% endif %}</button>
+  </form>
+  <p class="pg-muted" style="margin-top:14px;"><a class="pg-link" href="{{ url_for('logout') }}">← Start over</a></p>
+</section>
+{% endblock %}

@@ -27,7 +27,7 @@
       {% for c in campaigns %}
       <tr>
         <td>{{ c["name"] }}</td>
-        <td class="pg-muted">{{ c["created_at"] }}</td>
+        <td class="pg-muted"><span data-utc="{{ c['created_at'] }}">{{ c["created_at"] }}</span></td>
         <td><code>/s/{{ c["token"] }}</code></td>
         <td><a class="pg-link" href="{{ url_for('campaign_detail', token=c['token']) }}">Dashboard →</a></td>
       </tr>

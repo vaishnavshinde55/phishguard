@@ -43,6 +43,39 @@ body {
 }
 .pg-shield { font-size: 20px; }
 .pg-tag { color: var(--muted); font-size: 13px; }
+.pg-logout { margin-left: auto; color: var(--accent); text-decoration: none; font-size: 14px; }
+.pg-logout:hover { text-decoration: underline; }
+
+/* Auth pages */
+.pg-auth { max-width: 420px; margin: 0 auto; }
+.pg-auth-form { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.pg-auth-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.pg-auth-form input {
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 15px;
+}
+.pg-auth-form button { margin-top: 4px; }
+.pg-auth-error {
+  background: rgba(218,54,51,.14);
+  border: 1px solid rgba(218,54,51,.4);
+  color: #ff7b72;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  margin-top: 14px;
+}
+.pg-qr {
+  background: #fff;
+  border-radius: 10px;
+  padding: 14px;
+  width: max-content;
+  margin: 8px 0 12px;
+}
+.pg-qr svg { display: block; width: 200px; height: 200px; }
 .pg-footer {
   padding: 18px 24px;
   color: var(--muted);
@@ -181,3 +214,12 @@ button:hover { filter: brightness(1.08); }
 .pg-learn-list { margin: 8px 0 20px; padding-left: 20px; }
 .pg-learn-list li { margin-bottom: 8px; }
 .pg-learn-foot { color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); padding-top: 16px; }
+.pg-learn-trick {
+  background: rgba(210,153,34,.12);
+  border: 1px solid rgba(210,153,34,.4);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 4px 0 20px;
+  font-size: 14.5px;
+  line-height: 1.55;
+}

@@ -88,3 +88,13 @@
 .mh-sso:hover { background: #f5f7fb; }
 
 .mh-legal { margin: 20px 0 0; color: #94a1b2; font-size: 11.5px; line-height: 1.5; text-align: center; }
+
+.mh-error {
+  background: #fdecec;
+  border: 1px solid #f5bcbc;
+  color: #b42318;
+  border-radius: 9px;
+  padding: 10px 13px;
+  font-size: 13.5px;
+  margin-bottom: 16px;
+}

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--
+    MailHub SSO sign-in page. Part of the FICTIONAL MailHub simulation — this
+    is the "single sign-on" screen a trainee reaches from the "Continue with
+    MailHub SSO" button. On submit it posts to /capture/<token>, which stores
+    NO credentials, then shows the teachable-moment debrief and counts as a
+    fail (the trainee handed credentials to a fake SSO portal).
+  -->
+  <title>MailHub SSO · Sign in</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mailhub.css') }}">
+</head>
+<body class="mh-body">
+  <div class="mh-card">
+    <div class="mh-brand">
+      <svg class="mh-logo" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+        <rect x="2" y="2" width="40" height="40" rx="11" fill="#1f6feb"/>
+        <path d="M11 16h22v13a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2V16z" fill="#fff" opacity="0.95"/>
+        <path d="M11 16l11 8 11-8" fill="none" stroke="#1f6feb" stroke-width="2.4" stroke-linejoin="round"/>
+        <circle cx="22" cy="16" r="3" fill="#1f6feb"/>
+      </svg>
+      <span class="mh-wordmark">Mail<span>Hub</span> <small style="font-weight:600;color:#677488;font-size:13px;">SSO</small></span>
+    </div>
+
+    <h1 class="mh-title">Single sign-on</h1>
+    <p class="mh-sub">Authenticate with your MailHub identity to continue</p>
+
+    {% if error %}<div class="mh-error">Incorrect password. Please try again.</div>{% endif %}
+
+    <form class="mh-form" method="post" action="{{ url_for('capture', token=token) }}" autocomplete="off">
+      <input type="hidden" name="src" value="sso">
+      <label>
+        <span>Work email</span>
+        <input type="email" name="username" placeholder="you@company.example" required autofocus>
+      </label>
+      <label>
+        <span>Password</span>
+        <!-- Discarded by /capture; present only for realism. -->
+        <input type="password" name="password" placeholder="Password" required>
+      </label>
+      <button class="mh-submit" type="submit">Sign in with SSO</button>
+    </form>
+
+    <div class="mh-divider"><span></span></div>
+    <p style="text-align:center;margin:0;">
+      <a class="mh-forgot" href="{{ url_for('simulated_lure', token=token) }}">← Use a different method</a>
+    </p>
+
+    <p class="mh-legal">
+      © MailHub Identity. Protected by MailHub SSO. Contact your IT administrator for help.
+    </p>
+  </div>
+</body>
+</html>

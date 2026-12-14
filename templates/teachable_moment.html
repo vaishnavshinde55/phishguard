@@ -17,6 +17,16 @@
       form was submitted.
     </p>
 
+    {% if fake_rejection %}
+    <div class="pg-learn-trick">
+      <strong>Did you notice the "incorrect password, try again"?</strong>
+      The page never actually checked your password — it rejected the first
+      attempt no matter what you typed. That's a real attacker trick: if you
+      mistyped the first time, you'd carefully re-enter the <em>correct</em>
+      password, handing it over. Notice it accepted anything the second time.
+    </div>
+    {% endif %}
+
     <h2>What gave it away</h2>
     <ul class="pg-learn-list">
       <li><strong>Urgency &amp; fear.</strong> "Your password expires today" pressures you to act fast and skip checks.</li>

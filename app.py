@@ -19,11 +19,17 @@ It is NOT a phishing kit:
 Stack: Flask + SQLite. Run with `python app.py` (see README.md).
 """
 
+import io
+import os
 import secrets
 import sqlite3
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
 
+import pyotp
+import qrcode
+import qrcode.image.svg
 from flask import (
     Flask,
     abort,
@@ -32,8 +38,10 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = BASE_DIR / "instance" / "phishguard.db"
@@ -78,10 +86,137 @@ def now_iso():
 
 
 # ---------------------------------------------------------------------------
+# Trainer authentication: password + TOTP MFA
+# ---------------------------------------------------------------------------
+# Only the TRAINER side (dashboard, campaign management) is protected. The
+# lure/capture side is intentionally open — simulated victims never log in.
+
+# Default demo credentials, overridable by environment variables so a real
+# deployment never ships with these. Documented in the README.
+DEFAULT_ADMIN_USER = os.environ.get("PHISHGUARD_ADMIN_USER", "admin")
+DEFAULT_ADMIN_PASSWORD = os.environ.get("PHISHGUARD_ADMIN_PASSWORD", "phishguard")
+
+
+def _ensure_admin():
+    """Create the single admin row on first run and return it.
+
+    Uses its own short-lived connection so it also works outside a request
+    (startup, CLI). The password is hashed; the TOTP secret and the Flask
+    session-signing key are generated once and persisted.
+    """
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DATABASE)
+    db.row_factory = sqlite3.Row
+    with open(SCHEMA, "r", encoding="utf-8") as fh:
+        db.executescript(fh.read())  # all tables use IF NOT EXISTS
+    row = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
+    if row is None:
+        db.execute(
+            """INSERT INTO admin
+               (id, username, password_hash, totp_secret, mfa_confirmed, secret_key)
+               VALUES (1, ?, ?, ?, 0, ?)""",
+            (
+                DEFAULT_ADMIN_USER,
+                generate_password_hash(DEFAULT_ADMIN_PASSWORD),
+                pyotp.random_base32(),
+                secrets.token_hex(32),
+            ),
+        )
+        db.commit()
+        row = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
+    db.close()
+    return row
+
+
+@app.before_request
+def _bootstrap_secret_key():
+    """Ensure the admin exists and the session key is loaded before any view."""
+    if not app.secret_key:
+        app.secret_key = _ensure_admin()["secret_key"]
+
+
+def login_required(view):
+    """Gate a trainer view behind a completed password + MFA login."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("authed"):
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def _qr_svg(data):
+    """Render an otpauth URI to an inline SVG QR code (no Pillow needed)."""
+    img = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, box_size=9)
+    buf = io.BytesIO()
+    img.save(buf)
+    return buf.getvalue().decode("utf-8")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    """Step 1 of trainer login: username + password."""
+    db = get_db()
+    admin = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        if (
+            admin is not None
+            and username == admin["username"]
+            and check_password_hash(admin["password_hash"], password)
+        ):
+            session.clear()
+            session["pw_user"] = username
+            return redirect(url_for("mfa"))
+        error = "Invalid username or password."
+    return render_template("login.html", error=error)
+
+
+@app.route("/mfa", methods=["GET", "POST"])
+def mfa():
+    """Step 2 of trainer login: TOTP 6-digit code (with first-time enrollment)."""
+    if not session.get("pw_user"):
+        return redirect(url_for("login"))
+    db = get_db()
+    admin = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
+    totp = pyotp.TOTP(admin["totp_secret"])
+    enrolling = not admin["mfa_confirmed"]
+    error = None
+    if request.method == "POST":
+        code = request.form.get("code", "").strip().replace(" ", "")
+        if totp.verify(code, valid_window=1):
+            if enrolling:
+                db.execute("UPDATE admin SET mfa_confirmed = 1 WHERE id = 1")
+                db.commit()
+            session["authed"] = True
+            session.pop("pw_user", None)
+            return redirect(url_for("home"))
+        error = "Invalid code. Please try again."
+
+    qr_svg = uri = secret = None
+    if enrolling:
+        uri = totp.provisioning_uri(name=admin["username"], issuer_name="PhishGuard")
+        secret = admin["totp_secret"]
+        qr_svg = _qr_svg(uri)
+    return render_template(
+        "mfa.html", enrolling=enrolling, error=error, qr_svg=qr_svg, uri=uri, secret=secret
+    )
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---------------------------------------------------------------------------
 # Trainer-facing pages
 # ---------------------------------------------------------------------------
 
 @app.route("/")
+@login_required
 def home():
     """Landing/overview page for the trainer."""
     db = get_db()
@@ -92,6 +227,7 @@ def home():
 
 
 @app.route("/campaigns/new", methods=["POST"])
+@login_required
 def create_campaign():
     """Create a simulation campaign and mint a unique tracking token."""
     name = (request.form.get("name") or "").strip()
@@ -114,6 +250,7 @@ def create_campaign():
 
 
 @app.route("/campaigns/<token>")
+@login_required
 def campaign_detail(token):
     """Dashboard for a single campaign: counts + fail-rate chart."""
     db = get_db()
@@ -159,9 +296,13 @@ def _campaign_stats(db, campaign_id):
         if row["event_type"] in counts:
             counts[row["event_type"]] = row["n"]
 
+    # Fail rate: of the people who clicked through to the lure, how many
+    # submitted the fake form. In the normal flow every submitter clicked
+    # first (same visitor cookie), so submitted <= clicked; the min() guards
+    # the edge case of a visitor who reached a form page directly.
     clicked = counts["clicked"]
     submitted = counts["submitted"]
-    fail_rate = round((submitted / clicked) * 100, 1) if clicked else 0.0
+    fail_rate = round(min(submitted, clicked) / clicked * 100, 1) if clicked else 0.0
     counts["fail_rate"] = fail_rate
     return counts
 
@@ -243,20 +384,21 @@ def capture(token):
     A real phishing kit would read the password field here and store or
     exfiltrate it. PhishGuard does the opposite, on purpose:
 
-      1. We read ONLY the fields we are allowed to keep: the campaign token
-         and (optionally) the username, which we immediately throw away too —
-         see below.
-      2. We NEVER touch request.form["password"]. It arrives in the POST body,
-         is held in memory by the WSGI server for the duration of this request,
-         and is discarded when the request ends. We do not read it, assign it
-         to a variable, log it, or write it anywhere.
-      3. The only thing persisted is an anonymous event row:
+      1. The only thing persisted is an anonymous event row:
              (campaign_id, random visitor_id, timestamp, "submitted")
+         No password, email, or other field value is ever written to the
+         database, a log, or the network.
+      2. We never persist request.form["password"]. On the login and SSO
+         pages it is not read at all; it is held in memory by the server for
+         the duration of the request and dropped when the request ends.
+      3. The one place a password value is read is the reset flow's equality
+         check (New password == Confirm new password). That comparison is
+         ephemeral: the two values are compared in memory and never stored,
+         logged, or transmitted.
 
-    To make the discard auditable, we explicitly delete any credential-like
-    field from a COPY of the form and assert none survive before we record the
-    event. There is deliberately no code path in this function that can send a
-    password to the database, a log, or the network.
+    To keep the discard auditable, we look at the submitted field *names*
+    only, drop every credential-like field, and assert none survive before
+    recording the event.
     """
     db = get_db()
     campaign = db.execute(
@@ -269,7 +411,10 @@ def capture(token):
     # Copy the submitted field *names* only, never their secret values.
     submitted_fields = set(request.form.keys())
     # Any field that could carry a secret is dropped and must not be read.
-    CREDENTIAL_FIELDS = {"password", "passwd", "pass", "pwd", "otp", "mfa", "pin"}
+    CREDENTIAL_FIELDS = {
+        "password", "passwd", "pass", "pwd", "otp", "mfa", "pin",
+        "new_password", "confirm_password", "password1", "password2",
+    }
     discarded = submitted_fields & CREDENTIAL_FIELDS
     kept = submitted_fields - CREDENTIAL_FIELDS
     # Sanity check: we are about to persist nothing but an event. Assert that
@@ -288,23 +433,134 @@ def capture(token):
     # ------------------------------------------------------------------------
 
     vid = _get_or_make_visitor_id()
+    src = request.form.get("src", "")
+
+    # --- Reset flow: the two new-password fields must match -----------------
+    # A real "set a new password" page rejects mismatched entries. We compare
+    # the submitted values EPHEMERALLY, in memory, only to check equality —
+    # the values are never stored, logged, or sent anywhere, and they are
+    # dropped as soon as this request ends. (The audit above logs field names
+    # only, never values.)
+    if src == "reset":
+        if request.form.get("password", "") != request.form.get("confirm_password", ""):
+            resp = app.make_response(
+                render_template(
+                    "reset_new.html",
+                    token=token,
+                    campaign=campaign,
+                    rid=request.form.get("rid", ""),
+                    error="Passwords don't match.",
+                )
+            )
+            resp.set_cookie("pg_vid", vid, max_age=60 * 60, samesite="Lax")
+            return resp
+    # ------------------------------------------------------------------------
+
+    # --- "Fake rejection" phishing technique, as a SIMULATION ---------------
+    # A classic attacker trick: on the first submit, claim the password was
+    # wrong ("try again") and re-show the login form. The page never actually
+    # checked anything — the point is to make a victim who mistyped re-enter
+    # the *correct* password. We reproduce the trick purely to teach it; we
+    # still validate nothing and store nothing. Only the login and SSO pages
+    # do this; the reset-password flow proceeds straight through.
+    first_attempt = request.cookies.get("pg_attempt") != "1"
+    if src in ("login", "sso") and first_attempt:
+        template = "landing.html" if src == "login" else "sso.html"
+        resp = app.make_response(
+            render_template(template, token=token, campaign=campaign, error=True)
+        )
+        resp.set_cookie("pg_vid", vid, max_age=60 * 60, samesite="Lax")
+        resp.set_cookie("pg_attempt", "1", max_age=60 * 60, samesite="Lax")
+        return resp
+    # ------------------------------------------------------------------------
+
+    # Second attempt (or a flow without the fake rejection): record the fail.
     _record_event(db, campaign["id"], vid, "submitted")
 
-    resp = app.make_response(redirect(url_for("teachable_moment", token=token)))
+    # Pass retry=1 only when the trainee went through the fake rejection, so
+    # the teachable moment can explain it.
+    extra = {"retry": "1"} if src in ("login", "sso") else {}
+    resp = app.make_response(
+        redirect(url_for("teachable_moment", token=token, **extra))
+    )
     resp.set_cookie("pg_vid", vid, max_age=60 * 60, samesite="Lax")
+    resp.set_cookie("pg_attempt", "", expires=0)  # reset for the next run
     return resp
 
 
-@app.route("/learn/<token>")
-def teachable_moment(token):
-    """The instant debrief shown right after a simulated submit."""
+@app.route("/sso/<token>")
+def sso_login(token):
+    """MailHub SSO sign-in page.
+
+    The intermediate screen the 'Continue with MailHub SSO' button opens. Its
+    form posts to /capture, so a trainee who signs in via the fake SSO portal
+    lands on the teachable moment and counts as a fail. Stores no credentials.
+    """
     db = get_db()
     campaign = db.execute(
         "SELECT * FROM campaigns WHERE token = ?", (token,)
     ).fetchone()
     if campaign is None:
         abort(404)
-    return render_template("teachable_moment.html", campaign=campaign)
+    return render_template("sso.html", token=token, campaign=campaign)
+
+
+def _require_campaign(db, token):
+    campaign = db.execute(
+        "SELECT * FROM campaigns WHERE token = ?", (token,)
+    ).fetchone()
+    if campaign is None:
+        abort(404)
+    return campaign
+
+
+@app.route("/reset/<token>")
+def reset_password(token):
+    """Step 1 of the simulated reset flow: the 'forgot password' email form."""
+    db = get_db()
+    campaign = _require_campaign(db, token)
+    return render_template("reset.html", token=token, campaign=campaign)
+
+
+@app.route("/reset/<token>/sent", methods=["POST"])
+def reset_sent(token):
+    """Step 2: the 'we've emailed you a reset link' confirmation.
+
+    No real email is ever sent. We deliberately do NOT read or store the email
+    address the trainee typed — the POST body is ignored entirely. We mint a
+    random, throwaway reset id purely so the simulated link looks realistic,
+    and surface that link ON THIS PAGE instead of in anyone's inbox.
+    """
+    db = get_db()
+    campaign = _require_campaign(db, token)
+    # Note: request.form (which holds the typed email) is intentionally not
+    # read here. Nothing about the email is persisted.
+    rid = secrets.token_urlsafe(6)
+    return render_template("reset_sent.html", token=token, rid=rid, campaign=campaign)
+
+
+@app.route("/reset/<token>/new")
+def reset_new(token):
+    """Step 3: the 'set a new password' page the simulated link opens.
+
+    Submitting it posts to /capture, which discards the password and records a
+    'submitted' fail before the teachable moment.
+    """
+    db = get_db()
+    campaign = _require_campaign(db, token)
+    rid = request.args.get("rid", "")
+    return render_template("reset_new.html", token=token, rid=rid, campaign=campaign)
+
+
+@app.route("/learn/<token>")
+def teachable_moment(token):
+    """The instant debrief shown right after a simulated submit."""
+    db = get_db()
+    campaign = _require_campaign(db, token)
+    fake_rejection = request.args.get("retry") == "1"
+    return render_template(
+        "teachable_moment.html", campaign=campaign, fake_rejection=fake_rejection
+    )
 
 
 def _record_event(db, campaign_id, visitor_id, event_type):
@@ -323,6 +579,7 @@ def _record_event(db, campaign_id, visitor_id, event_type):
 # ---------------------------------------------------------------------------
 
 @app.route("/api/campaigns/<token>/stats")
+@login_required
 def api_stats(token):
     db = get_db()
     campaign = db.execute(

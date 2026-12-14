@@ -49,7 +49,7 @@
     <tbody>
       {% for e in events %}
       <tr>
-        <td class="pg-muted">{{ e["created_at"] }}</td>
+        <td class="pg-muted"><span data-utc="{{ e['created_at'] }}">{{ e["created_at"] }}</span></td>
         <td><code>{{ e["visitor_id"] }}</code></td>
         <td><span class="pg-badge pg-badge-{{ e['event_type'] }}">{{ e["event_type"] }}</span></td>
       </tr>

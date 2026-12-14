@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}PhishGuard{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <script src="{{ url_for('static', filename='js/localtime.js') }}" defer></script>
 </head>
 <body>
   <header class="pg-header">
@@ -13,6 +14,7 @@
       <span>PhishGuard</span>
     </a>
     <span class="pg-tag">Phishing-awareness simulation · for authorized training only</span>
+    {% if session.authed %}<a class="pg-logout" href="{{ url_for('logout') }}">Log out</a>{% endif %}
   </header>
   <main class="pg-main">
     {% block content %}{% endblock %}

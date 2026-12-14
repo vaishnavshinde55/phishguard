@@ -1,29 +1,30 @@
-# 🛡️ PhishGuard
+# PhishGuard
 
-**A phishing-awareness simulation platform — the ethical kind.**
+A phishing-awareness simulation platform for running *authorized, consented*
+phishing tests, in the spirit of [GoPhish](https://getgophish.com/) and
+KnowBe4. It measures how people respond to a realistic lure and teaches them to
+spot the real thing, with an instant "this was a simulation" debrief for every
+participant.
 
-PhishGuard lets a security team run *authorized, consented* simulated phishing
-campaigns (in the spirit of [GoPhish](https://getgophish.com/) and KnowBe4) to
-measure how people respond and to teach them to recognize real attacks. Every
-participant gets an instant "this was a simulation" teachable moment.
+The design goal was to build the useful half of a phishing tool — a convincing
+lure and an end-to-end metrics pipeline — without the half that makes a
+phishing kit dangerous:
 
-It is built to be the **safe, defensible alternative** to a phishing kit:
-
-- ✅ **Never impersonates a real company.** The login page is a *fictional*
-  brand, **MailHub**, with an original wordmark and styling.
-- ✅ **Never captures passwords.** The capture endpoint explicitly **discards**
-  any password field. It stores only anonymous events — open / click / submit.
-  There is no column in the database for a credential, and no code path that
-  can send one anywhere. See [the ethical crux](#the-ethical-crux) below.
-- ✅ **Teaches, immediately.** Submitting the fake form takes the user straight
-  to a debrief explaining what gave the phish away and how to stay safe.
-- ✅ **Authorization-first.** Ships with a sample
+- **No real-brand impersonation.** The login page is a fictional brand,
+  MailHub, with an original wordmark and styling.
+- **No password capture.** The capture endpoint discards any password field and
+  stores only anonymous events (open / click / submit). The schema has no column
+  for a credential, and nothing in the code sends one anywhere. See
+  [the ethical crux](#the-ethical-crux) below.
+- **Immediate teaching.** Submitting the fake form takes the user straight to a
+  debrief covering what gave the phish away and how to stay safe.
+- **Authorization first.** Ships with a sample
   [Rules of Engagement](docs/rules-of-engagement.md) for consent and sign-off.
 
-> ⚠️ **Use responsibly.** Run simulations only against people who have consented,
-> within an authorized scope. See the Rules of Engagement document. Do not use
-> this (or any modification of it) to collect real credentials or to impersonate
-> a real organization.
+> **Use responsibly.** Run simulations only against people who have consented,
+> within an authorized scope (see the Rules of Engagement). Don't use this, or
+> any modified version, to collect real credentials or to impersonate a real
+> organization.
 
 ---
 
@@ -37,6 +38,7 @@ It is built to be the **safe, defensible alternative** to a phishing kit:
 | Password-discarding capture endpoint | `/capture/<token>` in `app.py` |
 | Instant teachable-moment debrief | `templates/teachable_moment.html` |
 | Trainer dashboard (counts + fail-rate funnel chart) | `templates/dashboard.html`, `static/js/dashboard.js` |
+| Trainer login with password + TOTP MFA | `/login`, `/mfa` in `app.py` |
 | Sample lure email template | `emails/mailhub_password_expiry.html` |
 | Sample Rules of Engagement | `docs/rules-of-engagement.md` |
 
@@ -56,14 +58,49 @@ per-browser, not PII), a timestamp, and the `event_type`.
 ## The ethical crux
 
 The `/capture/<token>` handler in [`app.py`](app.py) is where a real phishing kit
-would steal the password. PhishGuard does the opposite and makes it auditable:
+would steal the password. PhishGuard does the opposite, and makes it auditable:
 
-- It **never** reads `request.form["password"]` — the value is never assigned,
-  logged, or stored. It dies with the HTTP request.
-- It copies only the submitted field **names**, drops any credential-like field
-  (`password`, `otp`, `pin`, …), and `assert`s that none survive before
-  recording the event.
+- On the login and SSO pages the password is **never read** — it is held in
+  memory for the request and dropped when the request ends, never assigned,
+  logged, or stored.
+- The only value it reads at all is the reset page's "new password == confirm
+  password" check, an in-memory comparison whose values are likewise never
+  stored or logged.
+- It records the submitted field **names** only, drops every credential-like
+  field (`password`, `otp`, `pin`, …), and `assert`s that none survive before
+  writing the event.
 - The database schema (`schema.sql`) has **nowhere to store a credential**.
+
+## Design & ethics
+
+A few deliberate design decisions sit at the heart of this project:
+
+- **A fictional brand ("MailHub"), not a clone of a real app.** Cloning a real
+  company's login to capture live credentials has no legitimate use and is
+  unlawful in most jurisdictions — in India, for example, it can implicate the
+  IT Act (§66C identity theft, §66D impersonation, §43/§66 unauthorized
+  access) alongside trademark infringement. Using an invented brand
+  demonstrates the transferable work — a convincing lure and an end-to-end
+  metrics pipeline — without the legal and ethical liability. *(Not legal
+  advice.)*
+
+- **No credentials are ever stored.** The capture endpoint records only event
+  metadata — campaign id, a random visitor id, a timestamp, and the event type
+  — and explicitly discards password and email fields. This is the defensible
+  alternative to a phishing kit: you can measure behavior without ever holding
+  a secret.
+
+- **The reset flow is a self-contained simulation; it cannot email arbitrary
+  addresses.** A tool that emails convincing reset links to any inbox on demand
+  is a functional phishing weapon even if it never stores a password, so that
+  capability is deliberately omitted. The simulated reset link lives only
+  inside the app, and the lure email is a static template meant for a
+  consented, in-scope participant list.
+
+- **Authorization and consent come first.** Simulations must only run against
+  people who have consented, within an approved scope. See the sample
+  [Rules of Engagement](docs/rules-of-engagement.md) for the consent, scope,
+  and sign-off this tool expects before a campaign goes out.
 
 ## Run it locally
 
@@ -82,7 +119,26 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open <http://127.0.0.1:5000>:
+### Trainer sign in (password + MFA)
+
+The trainer console (dashboard and campaign management) is protected by a
+password **and** TOTP two-factor auth. The lure/capture side stays open —
+simulated recipients never sign in.
+
+- **Demo credentials:** username `admin`, password `phishguard`. Override them
+  with the `PHISHGUARD_ADMIN_USER` / `PHISHGUARD_ADMIN_PASSWORD` environment
+  variables before first run (the password is stored hashed, never plaintext).
+- **First login:** after the password step you'll see a QR code — scan it with
+  any authenticator app (Google Authenticator, Authy, 1Password, …), or enter
+  the shown secret manually, then type the 6-digit code to finish enrollment.
+- **Later logins:** password, then the current 6-digit code.
+
+> The demo credentials are for local evaluation only. Set your own via the env
+> vars for any real use.
+
+### Using it
+
+Open <http://127.0.0.1:5000> (you'll be sent to the trainer login first):
 
 1. Create a campaign → you get a unique tracking link.
 2. Open the link (`/s/<token>`) to play the role of a trainee — you'll see the
@@ -95,11 +151,15 @@ send it only to consenting participants.
 
 ## Screenshots
 
-_Placeholders — add images to `docs/screenshots/` and link them here._
+Add screenshots of the MailHub landing page, the teachable-moment debrief, and
+the trainer dashboard to `docs/screenshots/`, then embed them here, for
+example:
 
-| MailHub landing page | Teachable moment | Trainer dashboard |
-|----------------------|------------------|-------------------|
-| ![MailHub landing page](docs/screenshots/landing.png) | ![Teachable moment](docs/screenshots/teachable-moment.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+```markdown
+![MailHub landing page](docs/screenshots/landing.png)
+![Teachable moment](docs/screenshots/teachable-moment.png)
+![Trainer dashboard](docs/screenshots/dashboard.png)
+```
 
 ## Tech notes
 

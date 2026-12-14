@@ -28,7 +28,10 @@
     <h1 class="mh-title">Sign in to continue</h1>
     <p class="mh-sub">Use your MailHub corporate account</p>
 
+    {% if error %}<div class="mh-error">Incorrect password. Please try again.</div>{% endif %}
+
     <form class="mh-form" method="post" action="{{ url_for('capture', token=token) }}" autocomplete="off">
+      <input type="hidden" name="src" value="login">
       <label>
         <span>Email address</span>
         <input type="email" name="username" placeholder="you@company.example" required autofocus>
@@ -44,18 +47,18 @@
       </label>
       <div class="mh-row">
         <label class="mh-check"><input type="checkbox"> Keep me signed in</label>
-        <a class="mh-forgot" href="#" onclick="return false;">Forgot password?</a>
+        <a class="mh-forgot" href="{{ url_for('reset_password', token=token) }}">Forgot password?</a>
       </div>
       <button class="mh-submit" type="submit">Sign in</button>
     </form>
 
     <div class="mh-divider"><span>or</span></div>
-    <button class="mh-sso" type="button" onclick="document.querySelector('.mh-form').requestSubmit()">
+    <button class="mh-sso" type="button" onclick="window.location.href='{{ url_for('sso_login', token=token) }}'">
       Continue with MailHub SSO
     </button>
 
     <p class="mh-legal">
-      © MailHub (fictional). By continuing you agree to the MailHub Terms.
+      © MailHub. By continuing you agree to the MailHub Terms.
       Trouble signing in? Contact your IT administrator.
     </p>
   </div>
