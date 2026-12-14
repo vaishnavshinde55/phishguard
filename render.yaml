@@ -1,0 +1,23 @@
+# Render Blueprint for PhishGuard.
+# Create a Render account, push this repo to GitHub, then either point Render at
+# this file (New + > Blueprint) or configure a Web Service manually with the
+# build/start commands below.
+services:
+  - type: web
+    name: phishguard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      # Flask session-signing key — Render generates a strong random value.
+      - key: SECRET_KEY
+        generateValue: true
+      # Trainer login. Set the password in the Render dashboard (not in the repo).
+      - key: PHISHGUARD_ADMIN_USER
+        value: admin
+      - key: PHISHGUARD_ADMIN_PASSWORD
+        sync: false
+      # No Flask debug server in production.
+      - key: FLASK_DEBUG
+        value: "0"

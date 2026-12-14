@@ -101,8 +101,8 @@ def _ensure_admin():
     """Create the single admin row on first run and return it.
 
     Uses its own short-lived connection so it also works outside a request
-    (startup, CLI). The password is hashed; the TOTP secret and the Flask
-    session-signing key are generated once and persisted.
+    (startup, CLI, a fresh container). The password is hashed; the TOTP secret
+    and a fallback session key are generated once and persisted.
     """
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DATABASE)
@@ -111,28 +111,48 @@ def _ensure_admin():
         db.executescript(fh.read())  # all tables use IF NOT EXISTS
     row = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
     if row is None:
-        db.execute(
-            """INSERT INTO admin
-               (id, username, password_hash, totp_secret, mfa_confirmed, secret_key)
-               VALUES (1, ?, ?, ?, 0, ?)""",
-            (
-                DEFAULT_ADMIN_USER,
-                generate_password_hash(DEFAULT_ADMIN_PASSWORD),
-                pyotp.random_base32(),
-                secrets.token_hex(32),
-            ),
-        )
-        db.commit()
+        try:
+            db.execute(
+                """INSERT INTO admin
+                   (id, username, password_hash, totp_secret, mfa_confirmed, secret_key)
+                   VALUES (1, ?, ?, ?, 0, ?)""",
+                (
+                    DEFAULT_ADMIN_USER,
+                    generate_password_hash(DEFAULT_ADMIN_PASSWORD),
+                    pyotp.random_base32(),
+                    secrets.token_hex(32),
+                ),
+            )
+            db.commit()
+        except sqlite3.IntegrityError:
+            # Another worker inserted it first (multi-worker cold start).
+            pass
         row = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
     db.close()
     return row
 
 
+_BOOTSTRAPPED = False
+
+
 @app.before_request
-def _bootstrap_secret_key():
-    """Ensure the admin exists and the session key is loaded before any view."""
-    if not app.secret_key:
-        app.secret_key = _ensure_admin()["secret_key"]
+def _bootstrap():
+    """Ensure the admin/schema exist and load the session key, once per process.
+
+    The session key prefers an environment variable (SECRET_KEY) so sessions
+    stay valid across restarts and workers in production; locally it falls
+    back to the value persisted in the database.
+    """
+    global _BOOTSTRAPPED
+    if _BOOTSTRAPPED:
+        return
+    admin = _ensure_admin()
+    app.secret_key = (
+        os.environ.get("SECRET_KEY")
+        or os.environ.get("PHISHGUARD_SECRET_KEY")
+        or admin["secret_key"]
+    )
+    _BOOTSTRAPPED = True
 
 
 def login_required(view):
@@ -598,8 +618,14 @@ def init_db_command():
 
 
 if __name__ == "__main__":
-    # Ensure the schema exists before first run so `python app.py` just works.
+    # Local development entrypoint. In production (e.g. Render) gunicorn imports
+    # the `app` object directly — `gunicorn app:app` — and this block never runs,
+    # so there is no Flask debug server and no reloader in production.
     if not DATABASE.exists():
         init_db()
         print(f"Initialized database at {DATABASE}")
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    # Render (and similar hosts) provide the port via $PORT; default to 5000 for
+    # local dev. Debug/reload stays on for local runs unless FLASK_DEBUG=0.
+    port = int(os.environ.get("PORT", "5000"))
+    debug = os.environ.get("FLASK_DEBUG", "1") not in ("0", "false", "False", "")
+    app.run(host="0.0.0.0", port=port, debug=debug)

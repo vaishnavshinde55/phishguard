@@ -149,6 +149,33 @@ To send a real simulated email, copy `emails/mailhub_password_expiry.html`,
 replace `{{TRACKING_LINK}}` and `{{PIXEL_LINK}}` with your campaign's URLs, and
 send it only to consenting participants.
 
+## Deploy to Render
+
+The repo includes a `render.yaml` blueprint and a `Procfile`, and the app runs
+under gunicorn in production.
+
+1. Push the repo to GitHub.
+2. In the [Render](https://render.com) dashboard, choose **New → Blueprint**
+   and point it at the repo (Render reads `render.yaml`), or create a **Web
+   Service** manually with:
+   - **Runtime:** Python
+   - **Build command:** `pip install -r requirements.txt`
+   - **Start command:** `gunicorn app:app --bind 0.0.0.0:$PORT`
+3. Set environment variables:
+   - `SECRET_KEY` — Render generates this automatically via the blueprint;
+     set a random value yourself if you configure the service manually.
+   - `PHISHGUARD_ADMIN_PASSWORD` — your trainer password (don't commit it).
+   - `PHISHGUARD_ADMIN_USER` — optional, defaults to `admin`.
+   - `FLASK_DEBUG` — leave at `0` in production.
+4. Deploy. Render builds, starts gunicorn, and gives you a public URL.
+
+> **Free-tier limitation — ephemeral storage.** Render's free tier has an
+> ephemeral filesystem, so the SQLite database (campaigns, events, and the
+> admin's MFA enrollment) is wiped on every redeploy or restart. That's fine
+> for a demo — you just re-enroll MFA and recreate a campaign after a restart.
+> For persistence you'd move the data to a managed Postgres instance or a
+> mounted disk; the app keeps SQLite deliberately, to stay simple.
+
 ## Screenshots
 
 Add screenshots of the MailHub landing page, the teachable-moment debrief, and
