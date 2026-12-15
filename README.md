@@ -17,15 +17,21 @@ Published to GitHub in December 2026.
 
 ## Live demo
 
-**https://phishguard-drl0.onrender.com/s/demo**
+- **Try the phishing simulation (no login needed):**
+  https://phishguard-drl0.onrender.com/s/demo
 
-This opens the participant side of a public demo campaign. Type any made-up
-email and password, sign in twice (the first attempt is a deliberate fake
-"wrong password"), and you land on the debrief. Nothing you type is stored.
+  Type any made-up email and password and sign in twice (the first attempt is
+  a deliberate fake "wrong password"). You then land on the debrief. Nothing
+  you type is stored.
 
-The trainer dashboard is behind a password and TOTP MFA, so it is shown in the
-screenshots below. The demo runs on Render's free tier, so the first load after
-a quiet spell can take up to a minute while the server wakes up.
+- **Trainer dashboard:** https://phishguard-drl0.onrender.com
+
+  This is the private trainer console, protected by a password and TOTP MFA.
+  You can open its sign-in page, but visitors can't sign in. The dashboard is
+  shown in the screenshots below.
+
+The demo runs on Render's free tier, so the first load after a quiet spell can
+take up to a minute while the server wakes up.
 
 ## Screenshots
 
