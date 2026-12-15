@@ -23,6 +23,7 @@ import io
 import os
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
@@ -41,6 +42,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -48,6 +50,18 @@ DATABASE = BASE_DIR / "instance" / "phishguard.db"
 SCHEMA = BASE_DIR / "schema.sql"
 
 app = Flask(__name__)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+
+# On Render the app runs behind one HTTPS proxy. Trusting that proxy's
+# X-Forwarded-For / X-Forwarded-Proto headers makes tracking links come out as
+# https:// and gives the login throttle the real client IP; the session cookie
+# is then marked Secure. Render sets RENDER in every service's environment.
+if os.environ.get("RENDER") or os.environ.get("BEHIND_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+    app.config["SESSION_COOKIE_SECURE"] = True
 
 
 # ---------------------------------------------------------------------------
@@ -132,27 +146,43 @@ def _ensure_admin():
     return row
 
 
-_BOOTSTRAPPED = False
+# A fixed, public demo campaign so anyone can try the trainee side at /s/demo
+# without a trainer login. Render's free tier wipes the database on restart,
+# so it is re-created on startup. Set PHISHGUARD_DEMO=0 to turn it off.
+DEMO_TOKEN = "demo"
 
 
-@app.before_request
-def _bootstrap():
-    """Ensure the admin/schema exist and load the session key, once per process.
-
-    The session key prefers an environment variable (SECRET_KEY) so sessions
-    stay valid across restarts and workers in production; locally it falls
-    back to the value persisted in the database.
-    """
-    global _BOOTSTRAPPED
-    if _BOOTSTRAPPED:
+def _ensure_demo_campaign():
+    if os.environ.get("PHISHGUARD_DEMO", "1") in ("0", "false", "False"):
         return
+    db = sqlite3.connect(DATABASE)
+    db.execute(
+        "INSERT OR IGNORE INTO campaigns (name, token, created_at) VALUES (?, ?, ?)",
+        ("Public demo", DEMO_TOKEN, now_iso()),
+    )
+    db.commit()
+    db.close()
+
+
+def _init_app():
+    """Create the schema, admin row and demo campaign, and load the session key.
+
+    Runs once when the module is imported (each gunicorn worker imports it),
+    so the session key is already set when the very first request arrives.
+    The key prefers an environment variable (SECRET_KEY) so sessions stay
+    valid across restarts and workers in production; locally it falls back to
+    the value persisted in the database.
+    """
     admin = _ensure_admin()
+    _ensure_demo_campaign()
     app.secret_key = (
         os.environ.get("SECRET_KEY")
         or os.environ.get("PHISHGUARD_SECRET_KEY")
         or admin["secret_key"]
     )
-    _BOOTSTRAPPED = True
+
+
+_init_app()
 
 
 def login_required(view):
@@ -163,6 +193,37 @@ def login_required(view):
             return redirect(url_for("login", next=request.path))
         return view(*args, **kwargs)
     return wrapped
+
+
+# Brute-force throttle for the trainer login and MFA steps: after
+# MAX_FAILED_ATTEMPTS wrong passwords or codes from one IP within
+# LOCKOUT_SECONDS, further attempts are refused until the window passes. Kept
+# in memory (per worker process) to stay dependency-free; a larger deployment
+# would keep these counters in Redis or the database.
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_SECONDS = 10 * 60
+_failed_attempts = {}  # client IP -> timestamps of recent failures
+
+
+def _recent_failures(ip):
+    cutoff = time.monotonic() - LOCKOUT_SECONDS
+    recent = [t for t in _failed_attempts.get(ip, []) if t > cutoff]
+    if recent:
+        _failed_attempts[ip] = recent
+    else:
+        _failed_attempts.pop(ip, None)
+    return len(recent)
+
+
+def _is_locked_out():
+    return _recent_failures(request.remote_addr) >= MAX_FAILED_ATTEMPTS
+
+
+def _note_failure():
+    _failed_attempts.setdefault(request.remote_addr, []).append(time.monotonic())
+
+
+TOO_MANY_ATTEMPTS = "Too many failed attempts. Please wait 10 minutes and try again."
 
 
 def _qr_svg(data):
@@ -180,6 +241,8 @@ def login():
     admin = db.execute("SELECT * FROM admin WHERE id = 1").fetchone()
     error = None
     if request.method == "POST":
+        if _is_locked_out():
+            return render_template("login.html", error=TOO_MANY_ATTEMPTS), 429
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         if (
@@ -190,6 +253,7 @@ def login():
             session.clear()
             session["pw_user"] = username
             return redirect(url_for("mfa"))
+        _note_failure()
         error = "Invalid username or password."
     return render_template("login.html", error=error)
 
@@ -206,14 +270,19 @@ def mfa():
     error = None
     if request.method == "POST":
         code = request.form.get("code", "").strip().replace(" ", "")
-        if totp.verify(code, valid_window=1):
+        if _is_locked_out():
+            error = TOO_MANY_ATTEMPTS
+        elif totp.verify(code, valid_window=1):
             if enrolling:
                 db.execute("UPDATE admin SET mfa_confirmed = 1 WHERE id = 1")
                 db.commit()
+            _failed_attempts.pop(request.remote_addr, None)
             session["authed"] = True
             session.pop("pw_user", None)
             return redirect(url_for("home"))
-        error = "Invalid code. Please try again."
+        else:
+            _note_failure()
+            error = "Invalid code. Please try again."
 
     qr_svg = uri = secret = None
     if enrolling:
@@ -417,8 +486,8 @@ def capture(token):
          logged, or transmitted.
 
     To keep the discard auditable, we look at the submitted field *names*
-    only, drop every credential-like field, and assert none survive before
-    recording the event.
+    only and log which credential-like fields were thrown away. The event
+    row itself takes no form value at all (see _record_event).
     """
     db = get_db()
     campaign = db.execute(
@@ -428,24 +497,20 @@ def capture(token):
         abort(404)
 
     # --- Explicit, auditable discard of all credential material -------------
-    # Copy the submitted field *names* only, never their secret values.
-    submitted_fields = set(request.form.keys())
-    # Any field that could carry a secret is dropped and must not be read.
-    CREDENTIAL_FIELDS = {
+    # Look at the submitted field *names* only, never their values. Any field
+    # that could carry a secret is listed here so the log line below can name
+    # what was thrown away; none of their values is ever read for storage.
+    credential_fields = {
+        "username", "email",
         "password", "passwd", "pass", "pwd", "otp", "mfa", "pin",
         "new_password", "confirm_password", "password1", "password2",
     }
-    discarded = submitted_fields & CREDENTIAL_FIELDS
-    kept = submitted_fields - CREDENTIAL_FIELDS
-    # Sanity check: we are about to persist nothing but an event. Assert that
-    # no credential field is on the "kept" side. If this ever fails, we crash
-    # loudly rather than risk storing a secret.
-    assert not (kept & CREDENTIAL_FIELDS), "credential field leaked into kept set"
+    discarded = sorted(set(request.form.keys()) & credential_fields)
     app.logger.info(
-        "capture for campaign %s: discarded credential fields=%s, "
+        "capture for campaign %s: discarded fields=%s, "
         "recording event only (no values stored)",
         campaign["id"],
-        sorted(discarded),
+        discarded,
     )
     # Note what we did NOT do: no `pw = request.form["password"]`, no DB write
     # of any value, no outbound request. The password simply dies with the
@@ -583,9 +648,13 @@ def teachable_moment(token):
     )
 
 
+EVENT_TYPES = {"opened", "clicked", "submitted"}
+
+
 def _record_event(db, campaign_id, visitor_id, event_type):
     """Insert one anonymous event. Never receives or stores a password."""
-    assert event_type in {"opened", "clicked", "submitted"}
+    if event_type not in EVENT_TYPES:
+        raise ValueError(f"unknown event type: {event_type!r}")
     db.execute(
         """INSERT INTO events (campaign_id, visitor_id, event_type, created_at)
            VALUES (?, ?, ?, ?)""",
@@ -610,6 +679,11 @@ def api_stats(token):
     return jsonify(_campaign_stats(db, campaign["id"]))
 
 
+@app.route("/favicon.ico")
+def favicon():
+    return redirect(url_for("static", filename="img/phishguard.svg"))
+
+
 @app.cli.command("init-db")
 def init_db_command():
     """flask init-db — create the SQLite schema."""
@@ -621,11 +695,11 @@ if __name__ == "__main__":
     # Local development entrypoint. In production (e.g. Render) gunicorn imports
     # the `app` object directly — `gunicorn app:app` — and this block never runs,
     # so there is no Flask debug server and no reloader in production.
-    if not DATABASE.exists():
-        init_db()
-        print(f"Initialized database at {DATABASE}")
-    # Render (and similar hosts) provide the port via $PORT; default to 5000 for
-    # local dev. Debug/reload stays on for local runs unless FLASK_DEBUG=0.
+    # Local runs listen on this machine only, with the debugger OFF by default:
+    # Werkzeug's interactive debugger can run arbitrary Python, so it must
+    # never be reachable from the network. Opt in with FLASK_DEBUG=1, and set
+    # HOST=0.0.0.0 only if you really need other devices to reach it.
     port = int(os.environ.get("PORT", "5000"))
-    debug = os.environ.get("FLASK_DEBUG", "1") not in ("0", "false", "False", "")
-    app.run(host="0.0.0.0", port=port, debug=debug)
+    host = os.environ.get("HOST", "127.0.0.1")
+    debug = os.environ.get("FLASK_DEBUG", "0") in ("1", "true", "True")
+    app.run(host=host, port=port, debug=debug)

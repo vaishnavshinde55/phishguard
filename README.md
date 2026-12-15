@@ -1,204 +1,151 @@
 # PhishGuard
 
-A phishing-awareness simulation platform for running *authorized, consented*
-phishing tests, in the spirit of [GoPhish](https://getgophish.com/) and
-KnowBe4. It measures how people respond to a realistic lure and teaches them to
-spot the real thing, with an instant "this was a simulation" debrief for every
-participant.
+[![CI](https://github.com/vaishnavshinde55/phishguard/actions/workflows/ci.yml/badge.svg)](https://github.com/vaishnavshinde55/phishguard/actions/workflows/ci.yml)
 
-The design goal was to build the useful half of a phishing tool — a convincing
-lure and an end-to-end metrics pipeline — without the half that makes a
-phishing kit dangerous:
+A phishing-awareness simulator for running **authorized, consented** phishing
+tests, in the spirit of GoPhish and KnowBe4. A trainer creates a campaign and
+sends a tracking link. Participants who fall for the fake login page are shown
+an instant debrief that explains what gave the phish away. The trainer sees
+open, click and submit counts and a fail rate on a dashboard.
 
-- **No real-brand impersonation.** The login page is a fictional brand,
-  MailHub, with an original wordmark and styling.
-- **No password capture.** The capture endpoint discards any password field and
-  stores only anonymous events (open / click / submit). The schema has no column
-  for a credential, and nothing in the code sends one anywhere. See
-  [the ethical crux](#the-ethical-crux) below.
-- **Immediate teaching.** Submitting the fake form takes the user straight to a
-  debrief covering what gave the phish away and how to stay safe.
-- **Authorization first.** Ships with a sample
-  [Rules of Engagement](docs/rules-of-engagement.md) for consent and sign-off.
+It never stores what a participant types: the password is discarded, the
+schema has no column for a credential, and the tests check both.
 
-> **Use responsibly.** Run simulations only against people who have consented,
-> within an authorized scope (see the Rules of Engagement). Don't use this, or
-> any modified version, to collect real credentials or to impersonate a real
-> organization.
+Built by Vaishnav Shinde during his Cyber Security internship at Threat Prism
+(Sep to Nov 2025), for the problem statement "phishing awareness simulations".
+Published to GitHub in December 2026.
 
----
+## Live demo
 
-## What's inside
+**https://phishguard-drl0.onrender.com/s/demo**
 
-| Piece | Where |
-|-------|-------|
-| Flask + SQLite backend | `app.py`, `schema.sql` |
-| Campaign manager (unique tracking link per campaign) | `/` and `/campaigns/new` |
-| Fictional **MailHub** landing page | `templates/landing.html`, `static/css/mailhub.css` |
-| Password-discarding capture endpoint | `/capture/<token>` in `app.py` |
-| Instant teachable-moment debrief | `templates/teachable_moment.html` |
-| Trainer dashboard (counts + fail-rate funnel chart) | `templates/dashboard.html`, `static/js/dashboard.js` |
-| Trainer login with password + TOTP MFA | `/login`, `/mfa` in `app.py` |
-| Sample lure email template | `emails/mailhub_password_expiry.html` |
-| Sample Rules of Engagement | `docs/rules-of-engagement.md` |
+This opens the participant side of a public demo campaign. Type any made-up
+email and password, sign in twice (the first attempt is a deliberate fake
+"wrong password"), and you land on the debrief. Nothing you type is stored.
+
+The trainer dashboard is behind a password and TOTP MFA, so it is shown in the
+screenshots below. The demo runs on Render's free tier, so the first load after
+a quiet spell can take up to a minute while the server wakes up.
+
+## Screenshots
+
+| Fake MailHub sign-in page | Instant debrief |
+|---|---|
+| ![MailHub landing page](docs/screenshots/landing.png) | ![Teachable moment](docs/screenshots/teachable-moment.png) |
+
+![Trainer dashboard](docs/screenshots/dashboard.png)
+
+## Features
+
+- **Campaigns with unique tracking links.** Each campaign gets a random token
+  for its lure link (`/s/<token>`) and an open-tracking pixel.
+- **Realistic but fictional lure.** "MailHub" is an invented brand with its own
+  logo, a sign-in page, an SSO page and a password-reset flow.
+- **Attacker tricks, taught.** The sign-in page uses the classic fake
+  "incorrect password, try again" trick, and the debrief explains it.
+- **Instant debrief** for every participant who submits a form.
+- **Trainer dashboard** with distinct-visitor counts and a funnel chart drawn
+  on a plain `<canvas>`.
+- **Secured trainer console:** hashed password, TOTP MFA with QR enrollment,
+  and a lockout after 5 failed attempts.
 
 ## How it works
 
 ```
- Simulated lure email ──▶ /s/<token>          → records "clicked", shows MailHub login
-   (open pixel)      ──▶ /pixel/<token>.png   → records "opened"
- MailHub login submit ──▶ /capture/<token>    → DISCARDS password, records "submitted"
-                      ──▶ /learn/<token>       → teachable-moment debrief
- Trainer             ──▶ /campaigns/<token>    → dashboard: counts + fail-rate chart
+ Lure email (open pixel) ──▶ /pixel/<token>.png  → records "opened"
+ Lure link               ──▶ /s/<token>          → records "clicked", shows MailHub sign-in
+ MailHub form submit     ──▶ /capture/<token>    → discards the values, records "submitted"
+                         ──▶ /learn/<token>      → debrief
+ Trainer                 ──▶ /campaigns/<token>  → counts and fail-rate chart
 ```
 
-Each event row is only: `campaign_id`, a random `visitor_id` (anonymous,
-per-browser, not PII), a timestamp, and the `event_type`.
+An event row holds only the campaign id, a random per-browser visitor id, a
+timestamp and the event type.
 
-## The ethical crux
+## Safety by design
 
-The `/capture/<token>` handler in [`app.py`](app.py) is where a real phishing kit
-would steal the password. PhishGuard does the opposite, and makes it auditable:
+- **No real brand.** Cloning a real company's login page has no legitimate
+  use and is illegal in most places (in India it can fall under the IT Act,
+  sections 66C and 66D). MailHub shows the same skills without that risk.
+- **No credentials stored.** `/capture/<token>` in [`app.py`](app.py) looks at
+  field names only and never saves a value. The one value it reads is the
+  reset page's "passwords match" check, done in memory and thrown away.
+  [`schema.sql`](schema.sql) has nowhere to put a credential.
+- **No email sending.** The reset flow stays inside the app. A tool that sends
+  convincing reset emails to any inbox would be a real phishing weapon, so
+  that feature is left out on purpose.
+- **Consent first.** A sample [Rules of Engagement](docs/rules-of-engagement.md)
+  covers consent, scope and sign-off before any campaign goes out.
 
-- On the login and SSO pages the password is **never read** — it is held in
-  memory for the request and dropped when the request ends, never assigned,
-  logged, or stored.
-- The only value it reads at all is the reset page's "new password == confirm
-  password" check, an in-memory comparison whose values are likewise never
-  stored or logged.
-- It records the submitted field **names** only, drops every credential-like
-  field (`password`, `otp`, `pin`, …), and `assert`s that none survive before
-  writing the event.
-- The database schema (`schema.sql`) has **nowhere to store a credential**.
-
-## Design & ethics
-
-A few deliberate design decisions sit at the heart of this project:
-
-- **A fictional brand ("MailHub"), not a clone of a real app.** Cloning a real
-  company's login to capture live credentials has no legitimate use and is
-  unlawful in most jurisdictions — in India, for example, it can implicate the
-  IT Act (§66C identity theft, §66D impersonation, §43/§66 unauthorized
-  access) alongside trademark infringement. Using an invented brand
-  demonstrates the transferable work — a convincing lure and an end-to-end
-  metrics pipeline — without the legal and ethical liability. *(Not legal
-  advice.)*
-
-- **No credentials are ever stored.** The capture endpoint records only event
-  metadata — campaign id, a random visitor id, a timestamp, and the event type
-  — and explicitly discards password and email fields. This is the defensible
-  alternative to a phishing kit: you can measure behavior without ever holding
-  a secret.
-
-- **The reset flow is a self-contained simulation; it cannot email arbitrary
-  addresses.** A tool that emails convincing reset links to any inbox on demand
-  is a functional phishing weapon even if it never stores a password, so that
-  capability is deliberately omitted. The simulated reset link lives only
-  inside the app, and the lure email is a static template meant for a
-  consented, in-scope participant list.
-
-- **Authorization and consent come first.** Simulations must only run against
-  people who have consented, within an approved scope. See the sample
-  [Rules of Engagement](docs/rules-of-engagement.md) for the consent, scope,
-  and sign-off this tool expects before a campaign goes out.
+> Run simulations only on people who have agreed to take part, within an
+> authorized scope. Don't use this, or a modified version, to collect real
+> credentials or to impersonate a real organization.
 
 ## Run it locally
 
-Requires Python 3.9+.
+Requires Python 3.9 or newer.
 
 ```bash
-# 1. clone and enter
 git clone https://github.com/vaishnavshinde55/phishguard.git
 cd phishguard
-
-# 2. (optional) virtual environment
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-
-# 3. install and run
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python app.py
 ```
 
-### Trainer sign in (password + MFA)
+Open <http://127.0.0.1:5000>. The server listens on your machine only, with
+Flask's debugger off. Set `FLASK_DEBUG=1` to turn the debugger on while
+developing.
 
-The trainer console (dashboard and campaign management) is protected by a
-password **and** TOTP two-factor auth. The lure/capture side stays open —
-simulated recipients never sign in.
+**Trainer sign-in:** username `admin`, password `phishguard` (change them with
+the `PHISHGUARD_ADMIN_USER` and `PHISHGUARD_ADMIN_PASSWORD` environment
+variables before the first run). On first sign-in, scan the QR code with an
+authenticator app, then enter the 6-digit code.
 
-- **Demo credentials:** username `admin`, password `phishguard`. Override them
-  with the `PHISHGUARD_ADMIN_USER` / `PHISHGUARD_ADMIN_PASSWORD` environment
-  variables before first run (the password is stored hashed, never plaintext).
-- **First login:** after the password step you'll see a QR code — scan it with
-  any authenticator app (Google Authenticator, Authy, 1Password, …), or enter
-  the shown secret manually, then type the 6-digit code to finish enrollment.
-- **Later logins:** password, then the current 6-digit code.
+**Try a campaign:** create one, open its tracking link in a private window to
+play the participant, then refresh the dashboard. A ready-made "Public demo"
+campaign is always at `/s/demo` (set `PHISHGUARD_DEMO=0` to turn it off).
 
-> The demo credentials are for local evaluation only. Set your own via the env
-> vars for any real use.
+**Send a test email:** copy `emails/mailhub_password_expiry.html`, replace
+`{{TRACKING_LINK}}` and `{{PIXEL_LINK}}` with your campaign's links, and send
+it only to people who have consented.
 
-### Using it
+### Tests
 
-Open <http://127.0.0.1:5000> (you'll be sent to the trainer login first):
+```bash
+pip install pytest
+pytest
+```
 
-1. Create a campaign → you get a unique tracking link.
-2. Open the link (`/s/<token>`) to play the role of a trainee — you'll see the
-   MailHub page, then the debrief.
-3. Watch the counts and fail-rate chart update on the campaign dashboard.
-
-To send a real simulated email, copy `emails/mailhub_password_expiry.html`,
-replace `{{TRACKING_LINK}}` and `{{PIXEL_LINK}}` with your campaign's URLs, and
-send it only to consenting participants.
+The tests cover the login and MFA flow, the lockout, the fake-rejection trick,
+the reset flow, the dashboard numbers, and a check that a typed password and
+email never appear in the database file or the logs. GitHub Actions runs them
+on every push.
 
 ## Deploy to Render
 
-The repo includes a `render.yaml` blueprint and a `Procfile`, and the app runs
-under gunicorn in production.
+The repo includes a `render.yaml` blueprint. In Render choose **New →
+Blueprint** and point it at the repo. It runs `gunicorn app:app`, generates
+`SECRET_KEY`, and asks you for `PHISHGUARD_ADMIN_PASSWORD`. On Render the app
+trusts Render's proxy headers, so links are built as `https://` and the session
+cookie is marked Secure.
 
-1. Push the repo to GitHub.
-2. In the [Render](https://render.com) dashboard, choose **New → Blueprint**
-   and point it at the repo (Render reads `render.yaml`), or create a **Web
-   Service** manually with:
-   - **Runtime:** Python
-   - **Build command:** `pip install -r requirements.txt`
-   - **Start command:** `gunicorn app:app --bind 0.0.0.0:$PORT`
-3. Set environment variables:
-   - `SECRET_KEY` — Render generates this automatically via the blueprint;
-     set a random value yourself if you configure the service manually.
-   - `PHISHGUARD_ADMIN_PASSWORD` — your trainer password (don't commit it).
-   - `PHISHGUARD_ADMIN_USER` — optional, defaults to `admin`.
-   - `FLASK_DEBUG` — leave at `0` in production.
-4. Deploy. Render builds, starts gunicorn, and gives you a public URL.
+## Known limitations
 
-> **Free-tier limitation — ephemeral storage.** Render's free tier has an
-> ephemeral filesystem, so the SQLite database (campaigns, events, and the
-> admin's MFA enrollment) is wiped on every redeploy or restart. That's fine
-> for a demo — you just re-enroll MFA and recreate a campaign after a restart.
-> For persistence you'd move the data to a managed Postgres instance or a
-> mounted disk; the app keeps SQLite deliberately, to stay simple.
+- Render's free tier wipes the SQLite database on every restart, so campaigns
+  and the trainer's MFA enrollment reset. A real deployment would use Postgres
+  or a persistent disk.
+- One trainer account.
+- The login lockout is kept in memory for each worker process.
+- Forms rely on `SameSite=Lax` session cookies rather than CSRF tokens.
 
-## Screenshots
+## Tech stack
 
-Add screenshots of the MailHub landing page, the teachable-moment debrief, and
-the trainer dashboard to `docs/screenshots/`, then embed them here, for
-example:
-
-```markdown
-![MailHub landing page](docs/screenshots/landing.png)
-![Teachable moment](docs/screenshots/teachable-moment.png)
-![Trainer dashboard](docs/screenshots/dashboard.png)
-```
-
-## Tech notes
-
-- No external frontend dependencies — the funnel chart is plain `<canvas>`.
-- SQLite file lives in `instance/phishguard.db` (git-ignored); created on first run.
-- Single-file Flask app kept intentionally readable for a portfolio reader.
-
-## Author
-
-Built by **Vaishnav Shinde** ([@vaishnavshinde55](https://github.com/vaishnavshinde55)).
+Python, Flask, SQLite, pyotp (TOTP), qrcode, gunicorn, vanilla JavaScript and
+CSS, pytest, GitHub Actions, Render.
 
 ## License
 
 [MIT](LICENSE). Provided for education and authorized security-awareness
-training. The author is not responsible for misuse.
+training only.

@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!--
     MailHub "forgot password" page. Like the sign-in page, this is part of the
-    FICTIONAL MailHub simulation. Submitting it posts to /capture/<token>,
-    which records only that a submission happened and stores NO credentials or
-    email values, then shows the teachable-moment debrief. Engaging with a
-    phishing "reset" flow is itself a teachable interaction.
+    FICTIONAL MailHub simulation. Submitting it posts to /reset/<token>/sent,
+    which ignores the typed email entirely (nothing is read or stored) and
+    shows a simulated "reset link sent" page. The new-password step after that
+    posts to /capture/<token>, which stores NO credentials, then shows the
+    teachable-moment debrief.
   -->
   <title>Reset password · MailHub</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/mailhub.css') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/mailhub.svg') }}">
 </head>
 <body class="mh-body">
   <div class="mh-card">
